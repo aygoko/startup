@@ -1,293 +1,94 @@
-document.addEventListener('DOMContentLoaded', function() {
-    const dropdownMenuToggle = document.getElementById('DropdownMenu'); // Измените на правильный ID
-    const dropdownMenu = document.getElementById('dropdownMenu');
-    const sidebar = document.getElementById('sidebar');
-    const menuToggle = document.getElementById('menuToggle');
-
-    menuToggle.addEventListener('click', function() {
-        sidebar.classList.toggle('active');
-    });
-
-    document.addEventListener('click', function(event) {
-        if (!sidebar.contains(event.target) && !menuToggle.contains(event.target)) {
-            sidebar.classList.remove('active');
-        }
-
-        if (!dropdownMenuToggle.contains(event.target) && !dropdownMenu.contains(event.target)) {
-            dropdownMenu.style.display = 'none'; // Закрыть меню, если кликнули вне его
-        }
-    });
-
-    dropdownMenuToggle.addEventListener('click', function() {
-        dropdownMenu.style.display = dropdownMenu.style.display === 'block' ? 'none' : 'block';
-    });
-
-
-    Authenticate();
-});
-
-function Authenticate() {
-    fetch('/api/authenticate')
-        .then(response => {
-            if (!response.ok) {
-                window.location.href = '/public/Sofa.html';
-            }
-            return response.json();
-        })
-        .then(authData => {
-            if (authData && authData.success) {
-                // Здесь может быть логика, если авторизация успешна
-            }
-        })
-        .catch(error => {
-            window.location.href = '/public/Sofa.html';
-            console.error("Ошибка при авторизации:", error);
-        });
-}
-
-const channel = new BroadcastChannel('auth_channel');
-
-channel.onmessage = (event) => {
-    if (event.data === 'logout') {
-        window.location.href = '/public/Sofa.html';
-    }
-};
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('auth_channel') : null;
+if (channel) channel.onmessage = e => { if (e.data === 'logout') location.href = 'Sofa.html'; };
 
 new Vue({
-    el: '#app',
-    data: {
-        goods: [],
-        isMouseDownOnModal: false,
-        isMouseDownOnBackdrop: false,
-        isExitModalOpen: false,
-        isProductModalOpen: false,
-        selectedProduct: {},
-        quantity: 1,
-        uploadedFile: null,
-        messages: [],
-        userInput: '',
-        isChatbotVisible: false,
-        messageHistory: []
+  el: '#app',
+  data: {
+    login: '', goods: [], loading: true, loadError: false,
+    selected: null, quantity: 1, file: null,
+    isExitModalOpen: false, downOnBackdrop: false,
+    chat: { open: false, input: '', messages: [], history: [], busy: false },
+  },
+  computed: {
+    mult() { return Math.max(1, Number(this.selected && this.selected.multiplicity) || 1); },
+    minQ() {
+      const m = Math.max(1, Number(this.selected && this.selected.min_order_quantity) || 1);
+      return Math.ceil(m / this.mult) * this.mult;
     },
-    mounted() {
-        this.fetchGoods();
+    qtyError() {
+      const q = Number(this.quantity);
+      if (!Number.isInteger(q) || q < this.minQ) return 'Минимум ' + this.minQ + ' шт.';
+      if (q % this.mult !== 0) return 'Количество должно быть кратно ' + this.mult + '.';
+      return '';
     },
-    methods: {
-        showNotification(message, type) {
-            const notification = document.createElement('div');
-            notification.className = `notification ${type}`;
-            notification.innerText = message;
-
-            document.getElementById('notifications').appendChild(notification);
-            notification.style.display = 'block';
-
-            setTimeout(() => {
-                notification.style.display = 'none';
-                notification.remove();
-            }, 3000);
-        },
-        handleMouseDown(event) {
-            if (event.target === event.currentTarget) {
-                this.isMouseDownOnBackdrop = true;
-            }
-        },
-        handleMouseUp(event) {
-            if (this.isMouseDownOnBackdrop && event.target === event.currentTarget) {
-                if (this.isExitModalOpen) {
-                    this.closeExitModal();
-                }
-                else if (this.isProductModalOpen) {
-                    this.closeProductModal();
-                }
-            }
-            this.isMouseDownOnBackdrop = false;
-        },
-        fetchGoods() {
-            fetch('/api/getgoods')
-            .then(response => {
-                if (!response.ok) {
-                    return response.text().then(text => {
-                        throw new Error(`Ошибка: ${response.status} ${response.statusText} - ${text}`);
-                    });
-                }
-                return response.json();
-            })
-            .then(data => {
-                console.log(data);
-                this.goods = data;
-            })
-            .catch(error => {
-                console.error('There was a problem with the fetch operation:', error);
-            });
-        },
-        openProductModal(good) {
-            this.selectedProduct = good; // Сохраняем выбранный товар
-            this.quantity = good.min_order_quantity; // Устанавливаем минимальное количество
-            this.isProductModalOpen = true; // Открываем модальное окно
-        },
-        closeProductModal() {
-            this.isProductModalOpen = false; // Закрываем модальное окно
-        },     
-        checkFileFormat(event, good) {
-            const file = event.target.files[0];
-            if (file) {
-                const fileExtension = file.name.split('.').pop().toLowerCase();
-                // Проверка формата файла на основе значения maket_format
-                if ((good.maket_format === "jpg" && fileExtension !== "jpg") ||
-                    (good.maket_format === "png" && fileExtension !== "png")) {
-                    this.showNotification('Неверный формат файла! Ожидается ' + good.maket_format.toUpperCase(), 'error');
-                    event.target.value = ''; // Сбросить поле ввода
-                }
-                this.uploadedFile = file;
-            }
-        },
-        validateCartData() {
-            const isQuantityValid = this.quantity >= this.selectedProduct.min_order_quantity &&
-                                    this.quantity % this.selectedProduct.multiplicity === 0;
-            
-            // Проверка на необходимость прикрепления файла
-            const isFileValid = !this.selectedProduct.need_maket || (this.selectedProduct.need_maket && this.uploadedFile !== null);
-        
-            return isQuantityValid && isFileValid; // Возвращаем true только если оба условия выполняются
-        },
-        addToCart() {
-            if (this.validateCartData()) {
-                const formData = new FormData();
-                formData.append('article', this.selectedProduct.article);
-                formData.append('quantity', this.quantity);
-        
-                if (this.selectedProduct.need_maket) {
-                    formData.append('file', this.uploadedFile); // Добавляем файл изображения
-                }
-        
-                fetch('/api/addToCart', {
-                    method: 'POST',
-                    body: formData,
-                })
-                .then(response => {
-                    if (!response.ok) {
-                        throw new Error('Ошибка при добавлении товара в корзину');
-                    }
-                    return response.json();
-                })
-                .then(data => {
-                    this.showNotification('Товар добавлен в корзину!', 'success');
-                    this.closeProductModal();
-                })
-                .catch(error => {
-                    console.error('Ошибка:', error);
-                    this.showNotification('Ошибка при добавлении товара в корзину', 'error');
-                });
-            } else {
-                if (this.selectedProduct.need_maket && !this.uploadedFile) {
-                    this.showNotification('Необходимо прикрепить файл для этого товара.', 'error');
-                } else {
-                    this.showNotification('Количество должно быть больше минимального и делиться на шаг.', 'error');
-                }
-            }
-        },          
-        openExitModal() {
-            this.isExitModalOpen = true;
-        },
-        submitExitForm() {
-            fetch('/api/logout', {
-                method: 'POST',
-            })
-            .then(response => {
-                if (response.ok) {
-                    channel.postMessage('logout');
-                    window.location.href = '/public/Sofa.html';
-                } else {
-                    console.error("Ошибка при выходе:", response.statusText);
-                }
-            })
-            .catch(error => {
-                console.error("Ошибка при выходе:", error);
-            });
-        },
-        closeExitModal() {
-            this.isExitModalOpen = false;
-        },
-        toggleChatbot() {
-            this.isChatbotVisible = !this.isChatbotVisible;
-        },
-        sendMessage() {
-            if (this.userInput.trim() === '') return;
-    
-            // Сохраняем текущее сообщение пользователя
-            const userMessage = this.userInput;
-    
-            // Очищаем поле ввода сразу после отправки сообщения
-            this.userInput = '';
-    
-            // Добавляем сообщение пользователя
-            this.messages.push({ id: Date.now(), text: userMessage, user: true });
-            this.messageHistory.push(`Пользователь: ${userMessage}`); // Сохраняем в истории
-    
-            // Здесь вы можете добавить логику для получения ответа от бота
-            this.getBotResponse(userMessage, this.messageHistory)
-                .then(botResponse => {
-                    this.messages.push({ id: Date.now() + 1, text: botResponse.response, user: false });
-                    this.messageHistory.push(`Бот: ${botResponse.response}`); // Сохраняем ответ бота в истории
-                    this.$nextTick(() => {
-                        this.$refs.messages.scrollTop = this.$refs.messages.scrollHeight;
-                    });
-                })
-                .catch(error => {
-                    console.error('Ошибка:', error);
-                });
-        },
-        getBotResponse(input, history) {
-            return fetch('/api/gemini', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    input: input,
-                    history: history
-                }),                
-            })
-            .then(response => {
-                if (!response.ok) {
-                    return response.text().then(text => {
-                        if (text.includes('Method not allowed')) {
-                            this.showNotification('Метод не разрешен', 'error');
-                        } else if (text.includes('Invalid request body')) {
-                            this.showNotification('Неправильный запрос', 'error');
-                        } else if (text.includes('Error marshalling request')) {
-                            this.showNotification('Ошибка при формировании запроса', 'error');
-                        } else if (text.includes('Error contacting Gemini server')) {
-                            this.showNotification('Ошибка при обращении к серверу Gemini', 'error');
-                        } else if (text.includes('Error reading response')) {
-                            this.showNotification('Ошибка чтения ответа', 'error');
-                        } else {
-                            this.showNotification('Неизвестная ошибка. Попробуйте снова.', 'error');
-                        }
-                        throw new Error(text);
-                    });
-                }
-                return response.json();
-            });
-        }
-        
+    total() { return this.selected ? Math.round(Number(this.selected.price) * (Number(this.quantity) || 0) * 100) / 100 : 0; },
+    accept() { const f = this.selected && this.selected.maket_format; return f ? '.' + String(f).toLowerCase() + (f === 'jpg' ? ',.jpeg' : '') : ''; },
+    canAdd() { return !this.qtyError && (!this.selected.need_maket || this.file); },
+  },
+  mounted() {
+    fetch('/api/authenticate', { credentials: 'include' })
+      .then(r => { if (!r.ok) throw 0; return r.json(); })
+      .then(d => { if (!d || !d.success) throw 0; this.login = d.login || ''; this.fetchGoods(); })
+      .catch(() => { location.href = 'Sofa.html'; });
+  },
+  methods: {
+    fmt(n) { return Number(n).toLocaleString('ru-RU'); },
+    safeLink(u) { return /^https?:\/\//.test(u || ''); },
+    notify(m, t) {
+      const c = document.getElementById('notifications'), n = document.createElement('div');
+      n.className = 'notification ' + (t || 'success'); n.innerText = m; c.appendChild(n);
+      setTimeout(() => n.remove(), 3000);
     },
-    watch: {
-        isExitModalOpen(newValue) {
-            this.$nextTick(() => {
-                const modal = document.querySelector('.modal');
-                if (modal) {
-                    modal.style.visibility = newValue ? 'visible' : 'hidden'; 
-                }
-            });
-        },
-        isProductModalOpen(newValue) {
-            this.$nextTick(() => {
-                const modal = document.querySelector('.modal');
-                if (modal) {
-                    modal.style.visibility = newValue ? 'visible' : 'hidden'; 
-                }
-            });
-        }
-    }
+    onDown(e) { this.downOnBackdrop = e.target === e.currentTarget; },
+    onUp(e) {
+      if (this.downOnBackdrop && e.target === e.currentTarget) { this.selected = null; this.isExitModalOpen = false; }
+      this.downOnBackdrop = false;
+    },
+    fetchGoods() {
+      this.loading = true; this.loadError = false;
+      fetch('/api/getgoods', { credentials: 'include' })
+        .then(r => { if (!r.ok) throw 0; return r.json(); })
+        .then(d => { this.goods = Array.isArray(d) ? d : []; })
+        .catch(() => { this.loadError = true; })
+        .finally(() => { this.loading = false; });
+    },
+    openProduct(g) { this.selected = g; this.file = null; this.$nextTick(() => { this.quantity = this.minQ; }); },
+    step(d) { this.quantity = Math.max(this.minQ, (Number(this.quantity) || this.minQ) + d * this.mult); },
+    onFile(e) {
+      const f = e.target.files[0], want = this.selected.maket_format;
+      if (!f) return;
+      let ext = f.name.split('.').pop().toLowerCase(); if (ext === 'jpeg') ext = 'jpg';
+      if (want && ext !== String(want).toLowerCase()) {
+        this.notify('Неверный формат файла! Ожидается ' + String(want).toUpperCase(), 'error');
+        e.target.value = ''; this.file = null; return;
+      }
+      this.file = f;
+    },
+    addToCart() {
+      if (!this.canAdd) return;
+      const fd = new FormData();
+      fd.append('article', this.selected.article); fd.append('quantity', this.quantity);
+      if (this.selected.need_maket) fd.append('file', this.file);
+      fetch('/api/addToCart', { method: 'POST', credentials: 'include', body: fd })
+        .then(r => { if (r.status === 401) { location.href = 'Sofa.html'; return; } if (!r.ok) throw 0; this.notify('Товар добавлен в корзину ♥'); this.selected = null; })
+        .catch(() => this.notify('Ошибка при добавлении в корзину', 'error'));
+    },
+    logout() {
+      fetch('/api/logout', { method: 'POST', credentials: 'include' })
+        .then(r => { if (!r.ok) throw 0; if (channel) channel.postMessage('logout'); location.href = 'Sofa.html'; })
+        .catch(() => this.notify('Не удалось выйти', 'error'));
+    },
+    sendMessage() {
+      const text = this.chat.input.trim(); if (!text || this.chat.busy) return;
+      this.chat.input = ''; this.chat.busy = true;
+      this.chat.messages.push({ id: Date.now(), text, user: true });
+      this.chat.history.push('Пользователь: ' + text);
+      fetch('/api/gemini', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: text, history: this.chat.history }) })
+        .then(r => { if (!r.ok) throw 0; return r.json(); })
+        .then(d => { this.chat.messages.push({ id: Date.now() + 1, text: d.response, user: false }); this.chat.history.push('Бот: ' + d.response); })
+        .catch(() => this.chat.messages.push({ id: Date.now() + 1, text: 'Помощник сейчас недоступен. Попробуйте позже.', user: false }))
+        .finally(() => { this.chat.busy = false; this.$nextTick(() => { const l = this.$refs.chatList; if (l) l.scrollTop = l.scrollHeight; }); });
+    },
+  },
 });

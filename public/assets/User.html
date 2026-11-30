@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Личный кабинет — Коллекты от Софы</title>
+<link rel="stylesheet" href="Sofa.css"><script src="https://cdn.jsdelivr.net/npm/vue@2"></script></head>
+<body>
+<div id="app" v-cloak><div id="notifications" class="notifications"></div>
+<header><div class="wrap header-content">
+  <a class="logo" href="Sofa.html"><b class="c1">К</b><b class="c2">О</b><b class="c3">Л</b><b class="c4">Л</b><b class="c5">Е</b><b class="c1">К</b><b class="c2">Т</b><b class="c3">Ы</b>&nbsp;<b class="c4">О</b><b class="c5">Т</b>&nbsp;<b class="c1">С</b><b class="c2">О</b><b class="c3">Ф</b><b class="c4">Ы</b></a>
+  <nav class="icon-nav">
+    <a href="Basket.html"><span class="ic">🛍</span>Корзина</a>
+    <a href="#"><span class="ic">❤️</span>Избранное</a>
+    <a href="Profile.html"><span class="ic">👤</span>{{ login || 'Имя' }}</a>
+    <a href="#"><span class="ic">🎁</span>Заказы</a>
+    <a href="Goods.html"><span class="ic">☰</span>Каталог</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <div class="user-head">
+    <div><h1>Привет, <span>{{ login || 'гость' }}</span>!</h1>
+      <p class="sub-note">Выберите товар, загрузите макет и добавьте в корзину.</p></div>
+    <button class="btn-ghost" @click="isExitModalOpen=true">Выйти</button>
+  </div>
+
+  <h2 class="section-title">Товары</h2>
+  <div v-if="loading" class="state-box">Загружаем товары…</div>
+  <div v-else-if="loadError" class="state-box">Не удалось загрузить товары. <a href="#" @click.prevent="fetchGoods" style="text-decoration:underline">Повторить</a></div>
+  <div v-else-if="!goods.length" class="state-box">Пока нет товаров 🐱</div>
+  <div v-else class="grid">
+    <div class="card" v-for="g in goods" :key="g.article">
+      <div class="card-img"><a href="#" @click.prevent="openProduct(g)"><img :src="g.photo" :alt="g.name" @error="$event.target.style.visibility='hidden'"></a></div>
+      <div class="cat">{{ g.article }}</div>
+      <a class="name" href="#" @click.prevent="openProduct(g)">{{ g.name }}</a>
+      <div class="price">{{ fmt(g.price) }} ₽</div>
+      <div class="minrun">от {{ g.min_order_quantity || 1 }} шт</div>
+      <button class="cart-btn" @click="openProduct(g)">Заказать</button>
+    </div>
+  </div>
+</main>
+<footer>ИП Чеклашова А. С. © 2025–2026</footer>
+
+<!-- Заказ -->
+<div v-if="selected" class="modal" @mousedown="onDown" @mouseup="onUp">
+  <div class="modal-content order-modal" @click.stop>
+    <span class="close" @click="selected=null">&times;</span>
+    <div class="order-grid">
+      <div class="order-img"><img :src="selected.photo" :alt="selected.name"></div>
+      <div>
+        <h2>{{ selected.name }}</h2>
+        <p class="meta">Артикул: <b>{{ selected.article }}</b></p>
+        <p class="meta" v-if="selected.description">{{ selected.description }}</p>
+        <p class="meta" v-if="selected.tipography">Типография: <b>{{ selected.tipography }}</b></p>
+        <p class="meta" v-if="selected.maket_format">Макет: <b>{{ String(selected.maket_format).toUpperCase() }}</b><span v-if="selected.color_profile">, {{ selected.color_profile }}</span></p>
+        <p class="meta" v-if="safeLink(selected.original_link)"><a :href="selected.original_link" target="_blank" rel="noopener" style="color:var(--pink);text-decoration:underline">Шаблон макета</a></p>
+
+        <div class="opt-label">Количество (от {{ minQ }}, кратно {{ mult }}):</div>
+        <div class="stepper">
+          <button type="button" @click="step(-1)">−</button>
+          <input class="qty-input" type="number" v-model.number="quantity" :min="minQ" :step="mult">
+          <button type="button" @click="step(1)">+</button>
+        </div>
+        <p class="hint" v-if="qtyError">{{ qtyError }}</p>
+
+        <template v-if="selected.need_maket">
+          <div class="opt-label">Макет:</div>
+          <label class="upload">{{ file ? file.name : 'Загрузить файл' + (selected.maket_format ? ' (' + String(selected.maket_format).toUpperCase() + ')' : '') }}
+            <input type="file" :accept="accept" @change="onFile" hidden></label>
+        </template>
+
+        <div class="total">{{ fmt(total) }}₽</div>
+        <button class="cart-btn" :disabled="!canAdd" @click="addToCart">В корзину</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Выход -->
+<div v-if="isExitModalOpen" class="modal" @mousedown="onDown" @mouseup="onUp">
+  <div class="modal-content" @click.stop>
+    <span class="close" @click="isExitModalOpen=false">&times;</span>
+    <h2>Выйти из аккаунта?</h2>
+    <div class="button-container"><button type="button" class="selected" @click="logout">Выйти</button>
+      <button type="button" @click="isExitModalOpen=false">Остаться</button></div>
+  </div>
+</div>
+
+<!-- Чат-помощник -->
+<button class="chat-fab" @click="chat.open=!chat.open" aria-label="Помощник">💬</button>
+<div v-if="chat.open" class="chat-box">
+  <div class="chat-head">Помощник Софы <span @click="chat.open=false" style="cursor:pointer">&times;</span></div>
+  <div class="chat-list" ref="chatList">
+    <p class="chat-empty" v-if="!chat.messages.length">Спросите про товары, макеты или сроки 🐱</p>
+    <div v-for="m in chat.messages" :key="m.id" class="chat-msg" :class="m.user?'me':'bot'">{{ m.text }}</div>
+  </div>
+  <div class="chat-form"><input v-model="chat.input" placeholder="Сообщение…" @keydown.enter.prevent="sendMessage"><button @click="sendMessage" :disabled="chat.busy">→</button></div>
+</div>
+</div>
+<script src="scripts/User.js"></script>
+</body>
+</html>
