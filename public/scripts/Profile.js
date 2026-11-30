@@ -1,159 +1,46 @@
-document.addEventListener('DOMContentLoaded', function() {
-    const dropdownMenuToggle = document.getElementById('DropdownMenu'); // Измените на правильный ID
-    const dropdownMenu = document.getElementById('dropdownMenu');
-    const sidebar = document.getElementById('sidebar');
-    const menuToggle = document.getElementById('menuToggle');
-
-    menuToggle.addEventListener('click', function() {
-        sidebar.classList.toggle('active');
-    });
-
-    document.addEventListener('click', function(event) {
-        if (!sidebar.contains(event.target) && !menuToggle.contains(event.target)) {
-            sidebar.classList.remove('active');
-        }
-
-        if (!dropdownMenuToggle.contains(event.target) && !dropdownMenu.contains(event.target)) {
-            dropdownMenu.style.display = 'none'; // Закрыть меню, если кликнули вне его
-        }
-    });
-
-    dropdownMenuToggle.addEventListener('click', function() {
-        dropdownMenu.style.display = dropdownMenu.style.display === 'block' ? 'none' : 'block';
-    });
-    Authenticate();
-});
-
-const channel = new BroadcastChannel('auth_channel');
-
-channel.onmessage = (event) => {
-    if (event.data === 'logout') {
-        window.location.href = '/public/Sofa.html';
-    }
-};
-
-function Authenticate() {
-    fetch('/api/authenticate')
-        .then(response => {
-            if (!response.ok) {
-                window.location.href = '/public/Sofa.html';
-            }
-            return response.json();
-        })
-        .then(authData => {
-            if (authData && authData.success) {
-                console.log(authData);
-                document.getElementById('username').value = authData.login;
-                document.getElementById('email').value = authData.email;
-                checkUserFields(authData.login);
-            } else {
-                handleLogout();
-            }
-        })
-        .catch(error => {
-            window.location.href = '/public/Sofa.html';
-            console.error("Ошибка при загрузке:", error);
-        });
-}
-
-function handleLogout() {
-    fetch('/api/logout', {
-        method: 'POST',
-    })
-    .then(response => {
-        if (response.ok) {
-            channel.postMessage('logout');
-            window.location.href = '/public/Sofa.html';
-        } else {
-            console.error("Ошибка при выходе:", response.statusText);
-        }
-    })
-    .catch(error => {
-        console.error("Ошибка при выходе:", error);
-    });
-}
-
-function checkUserFields(login) {
-    fetch(`/api/checkUserFields?login=${encodeURIComponent(login)}`)
-        .then(response => {
-            if (response.ok) {
-                return response.json();
-            }
-            throw new Error('Ошибка при получении данных пользователя');
-        })
-        .then(data => {
-            if (data.nickname && data.vk) {
-                document.getElementById('vk').style.display = 'block';
-                document.getElementById('vk_label').style.display = 'block';
-                document.getElementById('nickname').style.display = 'block';
-                document.getElementById('nickname_label').style.display = 'block';
-                document.getElementById('vk').value = data.vk;
-                document.getElementById('nickname').value = data.nickname;
-            } else {
-                document.getElementById('vk').style.display = 'none';
-                document.getElementById('nickname').style.display = 'none';
-            }
-        })
-        .catch(error => {
-            console.error("Ошибка при проверке полей пользователя:", error);
-        });
-}
-
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('auth_channel') : null;
+if (channel) channel.onmessage = e => { if (e.data === 'logout') location.href = 'Sofa.html'; };
 
 new Vue({
-    el: '#app',
-    methods: {
-        submitProfile(){
-            const username = document.getElementById('username').value;
-            fetch('/api/changeLogin', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ login: username }),
-            })
-            .then(response => {
-                if (!response.ok) {
-                    return response.text().then(text => {
-                        if (text.includes('Unauthorized')) {
-                            handleLogout();
-                            return this.showNotification('Пользователь неавторизован', 'error');
-                        } else if (text.includes('Login already exists')) {
-                            return this.showNotification('Пользователь с таким именем уже существует.', 'error');
-                        } else if (text.includes('Badrequest')) {
-                            return this.showNotification('Ошибка базы данных. Попробуйте позже.', 'error');
-                        } else if (text.includes('InternalServerError')) {
-                            return this.showNotification('Ошибка сервера. Попробуйте позже.', 'error');
-                        } else {
-                            return this.showNotification('Неизвестная ошибка. Попробуйте снова.', 'error');
-                        } 
-                    });
-                }
-                return response.json();
-            })
-            .then(data => {
-                if (data.newLogin) {
-                    this.showNotification('Логин успешно изменён!', 'success');
-                } else {
-                    this.showNotification('Ошибка при изменении логина', 'error');
-                }
-            })
-            .catch(error => {
-                console.error('Ошибка:', error);
-            });
-        },
-        showNotification(message, type) {
-            const notification = document.createElement('div');
-            notification.className = `notification ${type}`;
-            notification.innerText = message;
-
-            document.getElementById('notifications').appendChild(notification);
-            notification.style.display = 'block';
-
-            setTimeout(() => {
-                notification.style.display = 'none';
-                notification.remove();
-            }, 3000);
-        }
-    }
+  el: '#app',
+  data: { loading: true, saving: false, login: '', newLogin: '', email: '', nickname: '', vk: '', isAuthor: false },
+  mounted() {
+    fetch('/api/authenticate', { credentials: 'include' })
+      .then(r => { if (!r.ok) throw 0; return r.json(); })
+      .then(d => {
+        if (!d || !d.success) throw 0;
+        this.login = this.newLogin = d.login || ''; this.email = d.email || '';
+        return fetch('/api/checkUserFields?login=' + encodeURIComponent(this.login), { credentials: 'include' })
+          .then(r => (r.ok ? r.json() : {})).catch(() => ({}));
+      })
+      .then(f => { if (f && f.nickname && f.vk) { this.nickname = f.nickname; this.vk = f.vk; this.isAuthor = true; } this.loading = false; })
+      .catch(() => { location.href = 'Sofa.html'; });
+  },
+  methods: {
+    notify(m, t) {
+      const c = document.getElementById('notifications'), n = document.createElement('div');
+      n.className = 'notification ' + (t || 'success'); n.innerText = m; c.appendChild(n);
+      setTimeout(() => n.remove(), 3000);
+    },
+    save() {
+      this.saving = true;
+      fetch('/api/changeLogin', { method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login: this.newLogin }) })
+        .then(r => r.text().then(t => {
+          if (r.status === 401) { location.href = 'Sofa.html'; return; }
+          if (!r.ok) {
+            const low = t.toLowerCase();
+            return this.notify(low.includes('exists') ? 'Пользователь с таким именем уже существует.' : 'Не удалось изменить логин. Попробуйте позже.', 'error');
+          }
+          this.login = this.newLogin; this.notify('Логин успешно изменён!');
+        }))
+        .catch(() => this.notify('Нет связи с сервером.', 'error'))
+        .finally(() => { this.saving = false; });
+    },
+    logout() {
+      fetch('/api/logout', { method: 'POST', credentials: 'include' })
+        .then(r => { if (!r.ok) throw 0; if (channel) channel.postMessage('logout'); location.href = 'Sofa.html'; })
+        .catch(() => this.notify('Не удалось выйти', 'error'));
+    },
+  },
 });
